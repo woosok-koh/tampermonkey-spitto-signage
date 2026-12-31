@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         스피또 HDMI 오버레이 (판매중 전체 선택형)
 // @description  상단 시계 + 선택 카드 수에 따라 화면에 맞게 자동 확대/축소 + 하단 판매중 회차 선택
-// @version      2.2
+// @version      2.3
 // @match        *://dhlottery.co.kr/st/pblcnDsctn*
 // @match        *://*.dhlottery.co.kr/st/pblcnDsctn*
 // @run-at       document-end
@@ -478,7 +478,11 @@ function formatClockText(now = new Date()) {
     return (el?.textContent || '').replace(/\s+/g, ' ').trim();
   }
 
+  // 수정일시: 2026-12-31 11:14 KST / 원본 회차 요소를 우선 읽습니다.
   function extractRound(card, raw) {
+    const roundText = safeText(card.querySelector('.spt-round'));
+    if (/^\d{1,3}$/.test(roundText)) return roundText;
+
     const m1 = raw.match(/제\s*(\d{1,3})\s*회/);
     if (m1) return m1[1];
 
@@ -511,10 +515,14 @@ function formatClockText(now = new Date()) {
   function extractInfo(card) {
     const raw = safeText(card);
 
-    const title =
+    // 수정일시: 2026-12-31 11:14 KST / 상품명과 회차를 별도 요소에서 읽고 이전 선택키를 호환합니다.
+    const legacyTitle =
       safeText(card.querySelector('.spt-tit')) ||
       safeText(card.querySelector('.tit')) ||
       (raw.match(/스피또\d+/)?.[0] || '스피또');
+    const sourceName = safeText(card.querySelector('.spt-name'));
+    const nameMatch = (sourceName || legacyTitle).match(/스피또\s*(2000|1000|500)/);
+    const title = nameMatch ? `스피또${nameMatch[1]}` : (sourceName || legacyTitle);
 
     const status =
       safeText(card.querySelector('.spt-status')) ||
@@ -532,10 +540,12 @@ function formatClockText(now = new Date()) {
     }
 
     const key = `${title}-${round}`;
+    const legacyKey = `${legacyTitle}-${round}`;
     const label = `${title} ${round}회`;
 
     return {
       key,
+      legacyKey,
       label,
       title,
       status,
@@ -678,11 +688,14 @@ function formatClockText(now = new Date()) {
   function initializeSelection(infos) {
     const saved = loadSavedSelection();
 
-    const validKeys = new Set(infos.map(info => info.key));
-    const restored = Array.from(saved).filter(key => validKeys.has(key));
+    // 수정일시: 2026-12-31 11:14 KST / v2.2에 저장된 중복 회차 선택키를 새 키로 이관합니다.
+    const restored = infos
+      .filter(info => saved.has(info.key) || saved.has(info.legacyKey))
+      .map(info => info.key);
 
     if (restored.length > 0) {
       selectedKeys = new Set(restored);
+      saveSelection();
       return;
     }
 
